@@ -2,6 +2,7 @@ import "server-only";
 import { existsSync } from "node:fs";
 import type { Browser } from "puppeteer-core";
 import type { PageSize } from "@/features/resume/format";
+import { contactLineStarts, hideSeparatorsCss } from "@/templates/shared/frame";
 
 /**
  * HTML → PDF via headless Chromium.
@@ -90,6 +91,9 @@ export async function htmlToPdf(html: string, opts: { pageSize: PageSize }): Pro
         ]),
       FONT_BUDGET_MS,
     );
+    // With the final fonts laid out: no wrapped contact line may start with a separator.
+    const css = hideSeparatorsCss(await page.evaluate(contactLineStarts));
+    if (css) await page.addStyleTag({ content: css });
     // Zero PDF margins: the HTML applies the page margin as per-page padding (see templates/html.ts),
     // so full-bleed page backgrounds can reach the paper edge.
     return await page.pdf({

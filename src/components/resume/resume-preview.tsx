@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResumeDocument } from "@/features/resume/schema";
 import type { FormatSettings } from "@/features/resume/format";
 import { ResumeRenderer } from "@/templates/renderer";
@@ -8,6 +8,7 @@ import { pageBox } from "@/templates/geometry";
 import { layoutPages, type Slice } from "@/templates/paginate";
 import { USES_MONO } from "@/templates/registry";
 import { pageBackground } from "@/templates/page-backgrounds";
+import { contactLineStarts, hideSeparatorsCss } from "@/templates/shared/frame";
 import { useResumeFonts } from "./use-resume-fonts";
 
 const Rendered = memo(function Rendered({ document, format }: { document: ResumeDocument; format: FormatSettings }) {
@@ -37,6 +38,9 @@ export function ResumePreview({
   const pageBg = pageBackground(format);
   const measureRef = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<Slice[][]>([[]]);
+  /** Contact items starting a wrapped line (their separators are hidden — same as the PDF). */
+  const [lineStarts, setLineStarts] = useState("");
+  const scopeId = useId();
   const fontsKey = useResumeFonts(format.font.family, USES_MONO.has(format.template));
 
   const recompute = useCallback(() => {
@@ -44,6 +48,7 @@ export function ResumePreview({
     if (!el) return;
     const next = layoutPages(el, box.contentHeightPx);
     setPages((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    setLineStarts(contactLineStarts(el).join(","));
   }, [box.contentHeightPx]);
 
   useLayoutEffect(recompute, [recompute, document, format, fontsKey]);
@@ -61,7 +66,8 @@ export function ResumePreview({
   const content = useMemo(() => <Rendered document={document} format={format} />, [document, format]);
 
   return (
-    <div className="flex flex-col items-center gap-6">
+    <div className="flex flex-col items-center gap-6" data-rf-preview={scopeId}>
+      {lineStarts && <style>{hideSeparatorsCss(lineStarts.split(","), `[data-rf-preview="${scopeId}"]`)}</style>}
       {/* Off-screen measurement copy */}
       <div aria-hidden style={{ position: "absolute", left: -100000, top: 0, width: box.contentWidthPx, visibility: "hidden", pointerEvents: "none" }}>
         <div ref={measureRef}>{content}</div>

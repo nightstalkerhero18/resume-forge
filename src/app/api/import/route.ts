@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { HttpError, readBodyCapped } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
 import { ImportError, openResumeFile } from "@/services/import/extract";
 import { parseResumeText } from "@/services/import/parse";
 import { GroqError, groqKeys } from "@/services/tailor/groq";
@@ -18,8 +20,15 @@ const MAX_BYTES = 5 * 1024 * 1024;
  * Stateless: the file is processed in memory and not stored.
  */
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "import");
+  if (limited) return limited;
   try {
-    const form = await req.formData().catch(() => null);
+    // Read at most the file limit plus room for the multipart envelope, then parse the form from that.
+    const body = await readBodyCapped(req, MAX_BYTES + 64 * 1024).catch((e: unknown) => {
+      if (e instanceof HttpError) throw new ImportError("File is larger than 5 MB.", 413);
+      throw e;
+    });
+    const form = await new Response(new Uint8Array(body), { headers: { "Content-Type": req.headers.get("content-type") ?? "" } }).formData().catch(() => null);
     const file = form?.get("file");
     if (!(file instanceof File)) return NextResponse.json({ error: "Upload a .pdf or .docx file." }, { status: 400 });
     if (file.size > MAX_BYTES) return NextResponse.json({ error: "File is larger than 5 MB." }, { status: 413 });

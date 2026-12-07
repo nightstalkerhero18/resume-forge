@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { HttpError, readTextCapped } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
 import { tailorRequestSchema } from "@/features/tailor/schema";
 import { tailorResume } from "@/services/tailor/tailor";
 import { GroqError, groqKeys, groqModel, listChatModels } from "@/services/tailor/groq";
@@ -16,9 +18,10 @@ export async function GET() {
 
 /** POST { document, jobDescription, prompt } → { document, notes, keywords, model }. Stateless. */
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "tailor");
+  if (limited) return limited;
   try {
-    const text = await req.text();
-    if (text.length > 1_000_000) return NextResponse.json({ error: "Request too large" }, { status: 413 });
+    const text = await readTextCapped(req, 1_000_000);
     let json: unknown;
     try {
       json = JSON.parse(text);
@@ -40,6 +43,7 @@ export async function POST(req: Request) {
     }
     return NextResponse.json(await tailorResume(parsed.data), { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
+    if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
     if (e instanceof GroqError) {
       return NextResponse.json(
         { error: e.message, ...(e.retryAfter !== undefined && { retryAfter: e.retryAfter }) },

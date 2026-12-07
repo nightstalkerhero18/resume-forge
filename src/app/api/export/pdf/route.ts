@@ -1,4 +1,5 @@
 import { apiError, attachment, readExportRequest } from "@/lib/api";
+import { rateLimit } from "@/lib/rate-limit";
 import { renderResumeHtml } from "@/templates/html";
 import { USES_MONO } from "@/templates/registry";
 import { htmlToPdf } from "@/services/export/pdf";
@@ -11,6 +12,8 @@ export const maxDuration = 60;
 
 /** POST { document, format, fileName, embed } → application/pdf (with editable data embedded unless embed=false). Stateless. */
 export async function POST(req: Request) {
+  const limited = rateLimit(req, "pdf");
+  if (limited) return limited;
   try {
     const { document, format, fileName, embed } = await readExportRequest(req);
     const fontCss = await embeddedFontCss(format.font.family, USES_MONO.has(format.template));

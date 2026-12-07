@@ -58,7 +58,9 @@ export function ExportMenu() {
           <input type="checkbox" readOnly checked={embedData} className="accent-[var(--brand)] pointer-events-none size-3.5" aria-label="Include editable data" />
           <span>
             Include editable data
-            <span className="text-muted-foreground block text-[11px] leading-tight">Reopen the PDF/DOCX here later to edit it</span>
+            <span className="text-muted-foreground block text-[11px] leading-tight">
+              Reopen the PDF/DOCX here later to edit it. Turn off if you&apos;ll edit the file in Word before sending: the original text stays inside it.
+            </span>
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

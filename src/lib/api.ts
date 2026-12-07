@@ -24,10 +24,36 @@ export class HttpError extends Error {
   }
 }
 
+/**
+ * Reads a request body, refusing more than `maxBytes` without buffering the rest: checks Content-Length
+ * first, then counts bytes while streaming (the header can be missing or wrong).
+ */
+export async function readBodyCapped(req: Request, maxBytes: number): Promise<Uint8Array> {
+  if (Number(req.headers.get("content-length")) > maxBytes) throw new HttpError("Request too large", 413);
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new HttpError("Request too large", 413);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+export async function readTextCapped(req: Request, maxBytes: number): Promise<string> {
+  return new TextDecoder().decode(await readBodyCapped(req, maxBytes));
+}
+
 /** Reads and validates an export request body (size-limited). */
 export async function readExportRequest(req: Request): Promise<ExportRequest> {
-  const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) throw new HttpError("Request too large", 413);
+  const text = await readTextCapped(req, MAX_BODY_BYTES);
   let json: unknown;
   try {
     json = JSON.parse(text);

@@ -196,8 +196,10 @@ export function contactItems(h: ResumeBody["header"]) {
 }
 
 /**
- * Separators sit in the column gap to the left of each item; an item that starts a wrapped line has its
- * separator outside the (overflow-hidden) line box, so no line begins with a dangling "|" (left-aligned).
+ * Separators sit in the column gap to the left of each item. When the line wraps, the item that starts
+ * a new line must not show its separator: left-aligned, the overflow-hidden box clips it, but centered or
+ * right-aligned lines don't touch the edge. So after layout, `contactLineStarts` finds those items and
+ * `hideSeparatorsCss` hides their separators (live preview: resume-preview.tsx; PDF: services/export/pdf.ts).
  */
 export function ContactLine({ header, className = "rf-contact" }: { header: ResumeBody["header"]; className?: string }) {
   const items = contactItems(header);
@@ -211,6 +213,30 @@ export function ContactLine({ header, className = "rf-contact" }: { header: Resu
       ))}
     </div>
   );
+}
+
+/**
+ * Keys (data-contact) of contact items that start a wrapped line, measured from the laid-out DOM.
+ * Self-contained (no imports, no closures): the PDF exporter runs it inside Chromium via page.evaluate.
+ */
+export function contactLineStarts(root: ParentNode = document): string[] {
+  const keys: string[] = [];
+  for (const line of Array.from(root.querySelectorAll(".rf-contact"))) {
+    let prevTop: number | null = null;
+    for (const el of Array.from(line.children) as HTMLElement[]) {
+      const top = el.getBoundingClientRect().top;
+      if (prevTop !== null && top > prevTop + 1 && el.dataset.contact) keys.push(el.dataset.contact);
+      prevTop = top;
+    }
+  }
+  return keys;
+}
+
+/** CSS hiding the separator of the given contact items (`scope`: a selector limiting it to one resume). */
+export function hideSeparatorsCss(keys: string[], scope = ""): string {
+  const safe = keys.filter((k) => /^[\w-]+$/.test(k));
+  if (!safe.length) return "";
+  return `${safe.map((k) => `${scope} .rf-contact span[data-contact="${k}"]::before`.trim()).join(",")}{display:none!important;}`;
 }
 
 /** Linear interpolation between two #rrggbb colors. */

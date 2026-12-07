@@ -5,6 +5,7 @@ import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from "pdf-lib"
 import { resumeDocumentSchema, type ResumeDocument } from "@/features/resume/schema";
 import { formatSettingsSchema, type FormatSettings } from "@/features/resume/format";
 import { docxText, pdfText, textFingerprint } from "@/services/documents/text";
+import { readZipText } from "@/services/documents/zip";
 
 /**
  * Editable data embedded in exported files, so opening a ResumeForge PDF/DOCX restores the exact
@@ -17,6 +18,10 @@ import { docxText, pdfText, textFingerprint } from "@/services/documents/text";
  */
 
 const PDF_KEY = "ResumeForgeData";
+/** Largest embedded payload we unpack (exports are capped at 1 MB of JSON; protects against gzip/zip bombs). */
+const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
+/** Custom XML parts inspected when looking for our payload. */
+const MAX_CUSTOM_XML_PARTS = 20;
 const XML_NS = "urn:resumeforge:data:v1";
 
 export type EmbeddedPayload = {
@@ -44,7 +49,7 @@ const encode = (p: EmbeddedPayload) => gzipSync(Buffer.from(JSON.stringify(p), "
 
 function decode(b64: string): EmbeddedPayload | null {
   try {
-    const raw = JSON.parse(gunzipSync(Buffer.from(b64.trim(), "base64")).toString("utf8")) as Partial<EmbeddedPayload>;
+    const raw = JSON.parse(gunzipSync(Buffer.from(b64.trim(), "base64"), { maxOutputLength: MAX_PAYLOAD_BYTES }).toString("utf8")) as Partial<EmbeddedPayload>;
     if (raw.app !== "ResumeForge") return null;
     const document = resumeDocumentSchema.safeParse(raw.document);
     const format = formatSettingsSchema.safeParse(raw.format);
@@ -132,8 +137,10 @@ export async function embedInDocx(docx: Buffer, payload: EmbeddedPayload): Promi
 }
 
 export async function readDocxPayload(zip: JSZip): Promise<EmbeddedPayload | null> {
-  for (const f of zip.file(/^customXml\/item\d+\.xml$/)) {
-    const xml = await f.async("string");
+  for (const f of zip.file(/^customXml\/item\d+\.xml$/).slice(0, MAX_CUSTOM_XML_PARTS)) {
+    // base64 of a gzipped payload is smaller than the payload itself, so the same cap applies.
+    const xml = await readZipText(f, MAX_PAYLOAD_BYTES).catch(() => null);
+    if (xml === null) continue;
     const m = new RegExp(`<resumeforge xmlns="${XML_NS}">([^<]+)</resumeforge>`).exec(xml);
     if (m) return decode(m[1]!);
   }

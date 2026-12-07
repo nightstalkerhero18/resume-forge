@@ -2,6 +2,7 @@ import "server-only";
 import JSZip from "jszip";
 import { readDocxPayload, readPdfPayload, type EmbeddedPayload } from "@/services/export/embed";
 import { docxText, pdfText, textFingerprint } from "@/services/documents/text";
+import { ZipEntryTooLarge } from "@/services/documents/zip";
 
 /**
  * Opens an uploaded resume file (PDF or DOCX).
@@ -46,7 +47,12 @@ export async function openResumeFile(bytes: Uint8Array): Promise<OpenedFile> {
     }
     if (!zip.file("word/document.xml")) throw new ImportError("This is not a Word (.docx) document.");
     payload = await readDocxPayload(zip);
-    raw = await docxText(zip);
+    try {
+      raw = await docxText(zip);
+    } catch (e) {
+      if (e instanceof ZipEntryTooLarge) throw new ImportError("This document is too large to open.", 413);
+      throw e;
+    }
   } else {
     throw new ImportError("Unsupported file. Open a .pdf or .docx resume.", 415);
   }

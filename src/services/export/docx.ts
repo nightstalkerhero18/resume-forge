@@ -47,13 +47,17 @@ type Style = {
   orgAccent: boolean;
   showTech: boolean;
   sideTint: boolean;
+  /** Title 1.3× the body size (instead of 1.15×). */
+  titleLarge?: boolean;
+  /** Contact text on a band: share of white over the header color (Word has no transparency). */
+  contactTint?: number;
 };
 
 const STYLES: Record<TemplateKey, Style> = {
   ats: { headingUpper: true, headingBorder: "bottom", headingPrefix: "", headerBand: false, nameUpper: true, orgAccent: false, showTech: true, sideTint: false },
   modern: { headingUpper: false, headingBorder: "none", headingPrefix: "▍", headerBand: false, nameUpper: false, orgAccent: true, showTech: true, sideTint: true },
   minimal: { headingUpper: true, headingBorder: "none", headingPrefix: "", headerBand: false, nameUpper: false, orgAccent: true, showTech: true, sideTint: false },
-  executive: { headingUpper: true, headingBorder: "both", headingPrefix: "", headerBand: true, nameUpper: false, orgAccent: false, showTech: false, sideTint: false },
+  executive: { headingUpper: true, headingBorder: "both", headingPrefix: "", headerBand: true, nameUpper: false, orgAccent: false, showTech: false, sideTint: false, titleLarge: true, contactTint: 0.78 },
   developer: { headingUpper: false, headingBorder: "bottom", headingPrefix: "// ", headerBand: false, nameUpper: false, orgAccent: true, showTech: true, sideTint: false },
   // Word has no gradients — gradient templates map to their closest solid-color equivalents.
   aurora: { headingUpper: false, headingBorder: "bottom", headingPrefix: "", headerBand: true, nameUpper: false, orgAccent: false, showTech: true, sideTint: false },
@@ -72,6 +76,12 @@ const CONTACT_IN_SIDE: Partial<Record<TemplateKey, (layout: string) => boolean>>
 const hex = (c: string) => c.replace("#", "").toUpperCase();
 const BULLET_TEXT: Record<string, string> = { disc: "•", circle: "◦", square: "▪", dash: "–", arrow: "›", check: "✓" };
 const SEPARATOR_TEXT: Record<string, string> = { pipe: "|", bullet: "•", dot: "·", slash: "/", dash: "—" };
+
+/** `share` of color a over color b (both RRGGBB, no "#"). */
+function blendHex(a: string, b: string, share: number): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
+  return [0, 2, 4].map((i) => Math.round(ch(a, i) * share + ch(b, i) * (1 - share)).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
 const NONE: IBorderOptions = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
 
 function tint(color: string, amount: number) {
@@ -149,16 +159,26 @@ class Builder {
           shading,
           spacing: { after: 60 },
           keepNext: this.keep,
-          children: [this.run(h.professional_title, { size: ptToHalfPt(this.size * 1.15), color: band ? fg : this.s.orgAccent ? hex(this.f.colors.accent) : undefined, italics: band })],
+          children: [
+            this.run(h.professional_title, {
+              size: ptToHalfPt(this.size * (this.s.titleLarge ? 1.3 : 1.15)),
+              color: band ? fg : this.s.orgAccent ? hex(this.f.colors.accent) : undefined,
+              italics: band,
+            }),
+          ],
         }),
       );
     }
     const contacts = inSideLayout ? [] : contactItems(h);
     if (contacts.length) {
       const children: ParagraphChild[] = [];
+      const contactFg = band && this.s.contactTint !== undefined ? blendHex("FFFFFF", hex(this.f.colors.header), this.s.contactTint) : fg;
+      // Word wraps where it likes, so keep each item whole (non-breaking spaces inside it) and glue each
+      // separator to the item before it: a wrapped line can then never start with a separator.
+      const NBSP = "\u00A0";
       contacts.forEach((c, i) => {
-        if (i) children.push(this.run(`  ${SEPARATOR_TEXT[this.f.style.separator] ?? "|"}  `, { size: ptToHalfPt(this.small), color: band ? fg : "9CA3AF" }));
-        const r = this.run(c.label, { size: ptToHalfPt(this.small), color: band ? fg : undefined });
+        if (i) children.push(this.run(`${NBSP}${NBSP}${SEPARATOR_TEXT[this.f.style.separator] ?? "|"}  `, { size: ptToHalfPt(this.small), color: band ? contactFg : "9CA3AF" }));
+        const r = this.run(c.label.replace(/ /g, NBSP), { size: ptToHalfPt(this.small), color: band ? contactFg : undefined });
         children.push(c.href ? new ExternalHyperlink({ link: c.href, children: [r] }) : r);
       });
       out.push(new Paragraph({ alignment: align, shading, spacing: { after: band ? 120 : 0 }, children }));
